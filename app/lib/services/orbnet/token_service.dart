@@ -205,7 +205,9 @@ class TokenService {
       'subscriptionTier': claims['subscription_tier'],
       'subscriptionId': claims['subscription_id'],
       'subscriptionGroupId': claims['subscription_group_id'],
-      'subscriptionValid': claims['subscription_valid'] ?? false,
+      // `== true`: a claim of an unexpected type reads as false instead of
+      // failing every reader of the status.
+      'subscriptionValid': claims['subscription_valid'] == true,
       'subscriptionStatus': claims['subscription_status'],
       'subscriptionExpiresAt': claims['subscription_expires_at'] is int
           ? DateTime.fromMillisecondsSinceEpoch(
@@ -216,12 +218,18 @@ class TokenService {
               (claims['grace_period_ends_at'] as int) * 1000)
           : null,
       'deviceLimit': claims['device_limit'] ?? 1,
-      'isAdSupported': claims['is_ad_supported'] ?? false,
+      'isAdSupported': claims['is_ad_supported'] == true,
       'autoRenew': claims['auto_renew'] ?? false,
       'paymentGateway': claims['payment_gateway'],
       'active': claims['active'] ?? true,
       'enabled': claims['enabled'] ?? true,
       'resellerId': claims['reseller_id'],
+      'accessClass': claims['access_class'] is String
+          ? claims['access_class'] as String
+          : null,
+      // The one paying rule, on the raw claims (a wrongly typed
+      // access_class is present and not paying).
+      'isPayingAccount': isPayingAccountClaims(claims),
     };
   }
 

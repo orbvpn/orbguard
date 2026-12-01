@@ -977,4 +977,141 @@ void main() {
       provider.dispose();
     });
   });
+
+  // Premium unlocks on the one paying rule (isPayingAccountClaims), never on
+  // subscription_valid alone nor on the subscription the sign-in answer lists:
+  // OrbNet gives every free account on a phone subscription_valid true, and
+  // the fake sign-in answer here always lists an ACTIVE subscription with no
+  // expiry (the shape of the free plan's row).
+  group('paying account', () {
+    int exp() =>
+        DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/
+        1000;
+
+    // OrbNet's synthetic claims of a free account on a phone (free model on).
+    Map<String, dynamic> freePhone() => {
+          'user_id': 42,
+          'email': 'user@orbvpn.test',
+          'role': 'USER',
+          'exp': exp(),
+          'access_class': 'free',
+          'subscription_tier': 'free',
+          'subscription_valid': true,
+          'subscription_status': 'ACTIVE',
+          'subscription_expires_at': exp() + 30 * 24 * 60 * 60,
+          'is_ad_supported': true,
+          'device_limit': 1,
+        };
+
+    Future<AccountProvider> signedInWith(Map<String, dynamic> claims) async {
+      OrbNetApiClient.instance.httpClientAdapter =
+          _FakeAuthAdapter(_makeJwt(claims));
+      final provider = AccountProvider(enableProactiveRefresh: false);
+      await provider.init();
+      expect(await provider.login('user@orbvpn.test', 'secret'), isTrue);
+      return provider;
+    }
+
+    test('a free account on a phone is not premium', () async {
+      final provider = await signedInWith(freePhone());
+
+      expect(provider.isLoggedIn, isTrue);
+      expect(provider.subscription.subscriptionValid, isTrue);
+      expect(provider.user!.hasActiveSubscription, isTrue);
+      expect(provider.subscriptionValid, isFalse);
+      expect(provider.hasPremium, isFalse);
+      expect(provider.subscriptionLabel, 'Free');
+
+      provider.dispose();
+    });
+
+    test('a plan-15 token from before the free model is not premium',
+        () async {
+      final claims = freePhone()
+        ..remove('access_class')
+        ..['subscription_tier'] = 'Plan token';
+      final provider = await signedInWith(claims);
+
+      expect(provider.hasPremium, isFalse);
+      expect(provider.subscriptionLabel, 'Free');
+
+      provider.dispose();
+    });
+
+    test('a paid account is premium', () async {
+      final provider = await signedInWith({
+        'user_id': 42,
+        'email': 'user@orbvpn.test',
+        'role': 'USER',
+        'exp': exp(),
+        'access_class': 'paid',
+        'subscription_tier': 'Premium',
+        'subscription_valid': true,
+        'subscription_status': 'ACTIVE',
+        'payment_gateway': 'GOOGLE_PLAY',
+      });
+
+      expect(provider.subscriptionValid, isTrue);
+      expect(provider.hasPremium, isTrue);
+      expect(provider.subscriptionLabel, 'Premium');
+
+      provider.dispose();
+    });
+
+    test('a paid token from before the free model is premium', () async {
+      final provider = await signedInWith({
+        'user_id': 42,
+        'email': 'user@orbvpn.test',
+        'role': 'USER',
+        'exp': exp(),
+        'subscription_tier': 'Premium',
+        'subscription_valid': true,
+        'subscription_status': 'CANCELLED',
+        'payment_gateway': 'APPLE_STORE',
+      });
+
+      expect(provider.hasPremium, isTrue);
+
+      provider.dispose();
+    });
+
+    test('an unknown access_class is not premium', () async {
+      final provider = await signedInWith({
+        'user_id': 42,
+        'email': 'user@orbvpn.test',
+        'role': 'USER',
+        'exp': exp(),
+        'access_class': 'gold',
+        'subscription_valid': true,
+      });
+
+      expect(provider.hasPremium, isFalse);
+
+      provider.dispose();
+    });
+
+    test('the sign-in answer alone, with a token without claims, is not '
+        'premium', () async {
+      final provider = await signedInWith({
+        'user_id': 42,
+        'email': 'user@orbvpn.test',
+        'role': 'USER',
+        'exp': exp(),
+      });
+
+      expect(provider.user!.hasActiveSubscription, isTrue);
+      expect(provider.hasPremium, isFalse);
+
+      provider.dispose();
+    });
+
+    test('signed out is never premium', () async {
+      final provider = AccountProvider(enableProactiveRefresh: false);
+      await provider.init();
+
+      expect(provider.hasPremium, isFalse);
+
+      provider.dispose();
+    });
+  });
 }

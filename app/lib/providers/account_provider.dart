@@ -153,15 +153,22 @@ class AccountProvider extends ChangeNotifier {
     return _user?.subscription?.planName;
   }
 
-  /// Whether the account currently has a valid/entitled subscription.
-  bool get subscriptionValid =>
-      subscription.subscriptionValid || (_user?.hasActiveSubscription ?? false);
+  /// Whether the account has a paid plan: the one paying rule of
+  /// [isPayingAccountClaims] on the current access-token claims (the same rule
+  /// as the OrbGuard backend's remote-control gate).
+  ///
+  /// Neither the token's `subscription_valid` alone nor the subscription the
+  /// sign-in answer returned counts: OrbNet gives every free account on a
+  /// phone `subscription_valid: true`, and the sign-in answer lists the free
+  /// plan's row as an active subscription.
+  bool get subscriptionValid => subscription.isPayingAccount;
 
-  /// The single premium-gating key: a signed-in account WITH a live, entitled
-  /// subscription. Everything premium (ad-free, the Pro/expert console, deeper
-  /// & unlimited scans, remote control/camera) unlocks off this one flag. Free
-  /// tier — logged out, OR logged in without a valid subscription — is false;
-  /// basic on-demand scanning stays available regardless.
+  /// The single premium-gating key: a signed-in account WITH a paid plan
+  /// ([subscriptionValid]). Everything premium (ad-free, the Pro/expert
+  /// console, deeper & unlimited scans, remote control/camera) unlocks off
+  /// this one flag. Free tier — logged out, OR logged in on a free plan or
+  /// without a plan — is false; basic on-demand scanning stays available
+  /// regardless.
   bool get hasPremium => isLoggedIn && subscriptionValid;
 
   /// A short, honest label for the current entitlement: the subscription

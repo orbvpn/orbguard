@@ -28,6 +28,31 @@ extension StringFormatting on String {
   }
 }
 
+/// The `access_class` claim value of a paying account (OrbNet's free model;
+/// the other value is `free`).
+const String accessClassPaid = 'paid';
+
+/// OrbGuard's one rule for "is this a paying account", from the raw claims of
+/// an OrbNet access token. The same rule as the OrbGuard backend
+/// (`OrbNetClaims.Paying` in backend/internal/api/middleware/orbnet_jwt.go):
+///  • with an `access_class` claim: paying only when it is the string `paid`.
+///    `free`, any other value, null and any other type are not paying;
+///  • without one (a token from before OrbNet's free model): a valid
+///    subscription that is not ad-supported.
+///
+/// `subscription_valid` alone never makes an account paying: OrbNet gives
+/// every free account on a phone `subscription_valid: true` (ad-supported), so
+/// that the installed OrbVPN app keeps working.
+bool isPayingAccountClaims(Map<String, dynamic>? claims) {
+  if (claims == null) return false;
+  if (claims.containsKey('access_class')) {
+    return claims['access_class'] == accessClassPaid;
+  }
+  final adSupported = claims['is_ad_supported'];
+  return claims['subscription_valid'] == true &&
+      (adSupported == null || adSupported == false);
+}
+
 /// Subscription status derived from JWT token claims.
 class SubscriptionStatusFromToken {
   // Subscription identification
@@ -56,6 +81,15 @@ class SubscriptionStatusFromToken {
   final bool enabled;
   final int? resellerId;
 
+  // Paying class
+  /// The `access_class` claim when it is a string (`paid` or `free`); null
+  /// on a token from before OrbNet's free model.
+  final String? accessClass;
+
+  /// Whether the claims show a paying account ([isPayingAccountClaims]). The
+  /// premium features unlock on this, never on [subscriptionValid] alone.
+  final bool isPayingAccount;
+
   const SubscriptionStatusFromToken({
     this.subscriptionTier,
     this.subscriptionId,
@@ -71,6 +105,8 @@ class SubscriptionStatusFromToken {
     this.active = true,
     this.enabled = true,
     this.resellerId,
+    this.accessClass,
+    this.isPayingAccount = false,
   });
 
   /// Create from a map (typically the normalized JWT claims produced by
@@ -91,6 +127,8 @@ class SubscriptionStatusFromToken {
       active: map['active'] as bool? ?? true,
       enabled: map['enabled'] as bool? ?? true,
       resellerId: map['resellerId'] as int?,
+      accessClass: map['accessClass'] as String?,
+      isPayingAccount: map['isPayingAccount'] as bool? ?? false,
     );
   }
 
