@@ -149,7 +149,7 @@ func TestRequireOrbNetSubscription(t *testing.T) {
 	t.Run("subscribed account passes", func(t *testing.T) {
 		code := call(func(ctx context.Context) context.Context {
 			ctx = context.WithValue(ctx, ContextKeyOrbNetUserID, int64(7))
-			return context.WithValue(ctx, ContextKeySubscriptionValid, true)
+			return context.WithValue(ctx, ContextKeyPayingAccount, true)
 		})
 		if code != http.StatusOK {
 			t.Fatalf("want 200, got %d", code)
@@ -159,7 +159,7 @@ func TestRequireOrbNetSubscription(t *testing.T) {
 	t.Run("free account is blocked with 402", func(t *testing.T) {
 		code := call(func(ctx context.Context) context.Context {
 			ctx = context.WithValue(ctx, ContextKeyOrbNetUserID, int64(7))
-			return context.WithValue(ctx, ContextKeySubscriptionValid, false)
+			return context.WithValue(ctx, ContextKeyPayingAccount, false)
 		})
 		if code != http.StatusPaymentRequired {
 			t.Fatalf("want 402, got %d", code)

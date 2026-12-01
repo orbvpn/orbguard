@@ -79,18 +79,21 @@ func forbidden(w http.ResponseWriter, msg string) {
 	_, _ = w.Write([]byte(`{"error":"` + msg + `"}`))
 }
 
-// RequireOrbNetSubscription gates remote-control actions behind an active
-// subscription — but ONLY for OrbNet-account (web) callers. Remote control +
+// RequireOrbNetSubscription gates remote-control actions behind a paying
+// account — but ONLY for OrbNet-account (web) callers. Remote control +
 // camera are premium (a locked product decision), so a free account gets 402.
-// The device acting for itself and internal S2S callers are never gated: the
-// phone must always be able to report in, and internal jobs are trusted.
+// "Paying" is the one rule of OrbNetClaims.Paying (access_class "paid", or
+// on an older token a valid subscription that is not ad-supported), never
+// subscription_valid alone: OrbNet gives free accounts on a phone a valid
+// subscription claim. The device acting for itself and internal S2S callers
+// are never gated: the phone must always be able to report in, and internal
+// jobs are trusted.
 func RequireOrbNetSubscription(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		// Only OrbNet-JWT callers are subject to the premium gate.
 		if uid, ok := ctx.Value(ContextKeyOrbNetUserID).(int64); ok && uid > 0 {
-			valid, _ := ctx.Value(ContextKeySubscriptionValid).(bool)
-			if !valid {
+			if !IsPayingAccount(ctx) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusPaymentRequired)
 				_, _ = w.Write([]byte(`{"error":"remote control is a premium feature — subscribe to lock, wipe, ring or locate from the web"}`))

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"encoding/json"
 	"strings"
 	"sync"
 
@@ -36,8 +37,10 @@ func ConfigureOrbNetJWT(secret string) {
 }
 
 // OrbNetClaims is the subset of OrbNet's access-token claims OrbGuard reads.
-// user_id is the account identity used for device ownership; subscription_valid
-// gates premium remote-control actions.
+// user_id is the account identity used for device ownership. Whether the
+// account pays is answered by Paying (premium remote control) and
+// PaidWithMoney (the paid breach-lookup budget), never by subscription_valid
+// alone: OrbNet gives free accounts on a phone subscription_valid true.
 type OrbNetClaims struct {
 	UserID            int64  `json:"user_id"`
 	Role              string `json:"role"`
@@ -46,7 +49,46 @@ type OrbNetClaims struct {
 	IsAdSupported bool `json:"is_ad_supported,omitempty"`
 	// PaymentGateway is how the subscription was obtained.
 	PaymentGateway string `json:"payment_gateway,omitempty"`
+	// AccessClass is OrbNet's own answer to "does this account pay"
+	// (access_class, "paid" or "free"). Tokens OrbNet issued before its free
+	// model, or while that model does not cover the account, have none. It is
+	// kept raw so that a value of an unexpected type never fails the whole
+	// token: anything but the string "paid" reads as not paying.
+	AccessClass json.RawMessage `json:"access_class,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// The values of the access_class claim.
+const (
+	AccessClassPaid = "paid"
+	AccessClassFree = "free"
+)
+
+// PayingAccount is OrbGuard's one rule for "is this a paying account", from
+// the claims of an OrbNet access token:
+//   - with an access_class claim: paying only when it is the string "paid".
+//     "free", any other string, null and any other type are not paying;
+//   - without one (a token from before OrbNet's free model): a valid
+//     subscription that is not ad-supported. A free plan is a valid
+//     subscription too, so subscription_valid alone never makes an account
+//     paying.
+//
+// accessClass is the raw JSON value of the claim, empty when it is absent.
+func PayingAccount(accessClass json.RawMessage, subscriptionValid, isAdSupported bool) bool {
+	if len(accessClass) > 0 {
+		var class string
+		if err := json.Unmarshal(accessClass, &class); err != nil {
+			return false
+		}
+		return class == AccessClassPaid
+	}
+	return subscriptionValid && !isAdSupported
+}
+
+// Paying reports whether the token shows a paying account (PayingAccount).
+// It gates the premium remote-control actions.
+func (c OrbNetClaims) Paying() bool {
+	return PayingAccount(c.AccessClass, c.SubscriptionValid, c.IsAdSupported)
 }
 
 // verifyOrbNetJWT verifies tokenStr as an OrbNet access token. It returns the
@@ -103,8 +145,10 @@ var paidGateways = map[string]bool{
 	"CARD_TRANSFER":  true,
 }
 
-// IsPaying reports whether the token shows a valid plan paid for with money.
-// subscription_valid alone does not: free plans are valid subscriptions.
-func (c OrbNetClaims) IsPaying() bool {
-	return c.SubscriptionValid && !c.IsAdSupported && paidGateways[c.PaymentGateway]
+// PaidWithMoney reports whether the token shows a paying account (Paying)
+// whose plan was paid for with money. It is stricter than Paying on purpose:
+// a reseller, manual or gift grant is a paying account for the premium
+// features but does not get the paid breach-lookup budget.
+func (c OrbNetClaims) PaidWithMoney() bool {
+	return c.Paying() && paidGateways[c.PaymentGateway]
 }
