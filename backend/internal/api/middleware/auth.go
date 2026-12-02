@@ -36,9 +36,6 @@ const (
 	// request is authenticated with a valid OrbNet JWT (web panel or a
 	// logged-in app acting as the account user). Absent for device-key/S2S auth.
 	ContextKeyOrbNetUserID ContextKey = "orbnet_user_id"
-	// ContextKeySubscriptionValid holds the bool subscription_valid claim from
-	// an OrbNet JWT — used to gate premium remote-control actions.
-	ContextKeySubscriptionValid ContextKey = "subscription_valid"
 	// ContextKeyPeerAddr holds the TCP peer address (host:port) exactly as the
 	// listener saw it, recorded by PeerAddress before RealIP rewrites
 	// RemoteAddr from client-supplied headers.
@@ -46,8 +43,14 @@ const (
 	// ContextKeyDeviceKeyExpiry holds the expiry of the device API key the
 	// request authenticated with. Absent for every other credential.
 	ContextKeyDeviceKeyExpiry ContextKey = "device_key_expiry"
-	// ContextKeyPayingAccount is true for an OrbNet JWT that shows a paid plan.
+	// ContextKeyPayingAccount is true for an OrbNet JWT that shows a paying
+	// account (OrbNetClaims.Paying, the one rule): it gates the premium
+	// remote-control actions.
 	ContextKeyPayingAccount ContextKey = "paying_account"
+	// ContextKeyPaidWithMoney is true for an OrbNet JWT whose paying account's
+	// plan was paid for with money (OrbNetClaims.PaidWithMoney): the paid
+	// breach-lookup budget.
+	ContextKeyPaidWithMoney ContextKey = "paid_with_money"
 	// ContextKeyDeviceKeyIssuer holds the IssuedFrom tag of that key.
 	ContextKeyDeviceKeyIssuer ContextKey = "device_key_issuer"
 	// ContextKeyDeviceKeySince holds the KeySince of that key, when it has one.
@@ -509,8 +512,8 @@ func APIKeyAuth(secret string) func(next http.Handler) http.Handler {
 			if claims, ok := verifyOrbNetJWT(token); ok {
 				ctx := context.WithValue(r.Context(), ContextKeyAPIKey, token)
 				ctx = context.WithValue(ctx, ContextKeyOrbNetUserID, claims.UserID)
-				ctx = context.WithValue(ctx, ContextKeySubscriptionValid, claims.SubscriptionValid)
-				ctx = context.WithValue(ctx, ContextKeyPayingAccount, claims.IsPaying())
+				ctx = context.WithValue(ctx, ContextKeyPayingAccount, claims.Paying())
+				ctx = context.WithValue(ctx, ContextKeyPaidWithMoney, claims.PaidWithMoney())
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
@@ -729,10 +732,18 @@ func GetDeviceKeySince(ctx context.Context) (time.Time, bool) {
 }
 
 // IsPayingAccount reports whether the request carries a verified OrbNet JWT
-// that shows a paid plan.
+// that shows a paying account (OrbNetClaims.Paying).
 func IsPayingAccount(ctx context.Context) bool {
 	paying, _ := ctx.Value(ContextKeyPayingAccount).(bool)
 	return paying
+}
+
+// IsPaidWithMoney reports whether the request carries a verified OrbNet JWT
+// that shows a paying account whose plan was paid for with money
+// (OrbNetClaims.PaidWithMoney).
+func IsPaidWithMoney(ctx context.Context) bool {
+	paid, _ := ctx.Value(ContextKeyPaidWithMoney).(bool)
+	return paid
 }
 
 // GetDeviceKeyIssuer returns the IssuedFrom tag of the device API key the
