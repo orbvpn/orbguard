@@ -104,7 +104,7 @@ func paidLookupCaller(r *http.Request) services.PaidLookupCaller {
 		Identity: middleware.CallerIdentity(ctx),
 		Address:  middleware.ClientSubscriber(r),
 	}
-	if middleware.IsPayingAccount(ctx) {
+	if middleware.IsPaidWithMoney(ctx) {
 		caller.Tier = services.PaidLookupPaid
 		return caller
 	}
